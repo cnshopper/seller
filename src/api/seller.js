@@ -1,0 +1,27 @@
+import http from './http';
+
+export const login = (data) => http.post('/auth/login', data);
+export const logout = () => http.post('/auth/logout');
+export const forgotPassword = (data) => http.post('/auth/forgot-password', data);
+export const resetPassword = (data) => http.post('/auth/reset-password', data);
+export const changePassword = (data) => http.post('/auth/change-password', data);
+export const dashboard = () => http.get('/dashboard');
+export const balance = () => http.get('/balance');
+export const balanceRecords = (params) => http.get('/balance-records', { params });
+export const paymentMethods = () => http.get('/payment-methods');
+export const wechatRecharge = (data) => http.post('/recharges/wechat', data);
+export const alipayRecharge = (data) => http.post('/recharges/alipay', data);
+export const recharges = (params) => http.get('/recharges', { params });
+export const showRecharge = (serialNo) => http.get(`/recharges/${encodeURIComponent(serialNo)}`);
+export const orders = (params) => http.get('/orders', { params });
+export const showOrder = (no) => http.get(`/orders/${encodeURIComponent(no)}`);
+export const shipments = (params) => http.get('/shipments', { params });
+export const showShipment = (sn) => http.get(`/shipments/${encodeURIComponent(sn)}`);
+export const credentials = () => http.get('/credentials');
+export const sendSecretCode = (data) => http.post('/credentials/send-code', data);
+export const resetAppSecret = (data) => http.post('/credentials/reset-app-secret', data);
+export const resetWebhookSecret = (data) => http.post('/credentials/reset-webhook-secret', data);
+export const saveWebhook = (data) => http.put('/webhook', data);
+export const testWebhook = () => http.post('/webhook/test');
+export const webhookTasks = (params) => http.get('/webhook-tasks', { params });
+export const profile = () => http.get('/profile');
