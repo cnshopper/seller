@@ -26,7 +26,7 @@ http.interceptors.response.use(
     if (err.response?.status === 401) {
       localStorage.removeItem('cn_seller_token');
       if (!location.pathname.includes('/login')) {
-        location.href = '/login';
+        location.href = '/cn-seller/login';
       }
     }
     return Promise.reject(new Error(msg));
