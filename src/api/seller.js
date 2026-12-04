@@ -9,6 +9,8 @@ export const dashboard = () => http.get('/dashboard');
 export const balance = () => http.get('/balance');
 export const balanceRecords = (params) => http.get('/balance-records', { params });
 export const paymentMethods = () => http.get('/payment-methods');
+export const mengbaoPaymentMethods = () => http.get('/payment-methods/mengbao');
+export const payRecharge = (data) => http.post('/recharges/pay', data);
 export const wechatRecharge = (data) => http.post('/recharges/wechat', data);
 export const alipayRecharge = (data) => http.post('/recharges/alipay', data);
 export const recharges = (params) => http.get('/recharges', { params });

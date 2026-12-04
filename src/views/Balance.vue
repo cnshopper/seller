@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import * as api from '../api/seller';
 
@@ -7,6 +7,9 @@ const { t } = useI18n();
 const info = ref({ balance: 0, warn_threshold: 0 });
 const methods = ref({ presets_yuan: [500, 1000, 5000], min_yuan: 100, list: [] });
 const amountYuan = ref(500);
+const channel = ref('');
+const mengbaoMethods = ref([]);
+const lpmsType = ref('');
 const records = ref([]);
 const recharges = ref([]);
 const qr = ref('');
@@ -15,6 +18,10 @@ const message = ref('');
 const loading = ref(false);
 
 const yuan = (fen) => ((Number(fen) || 0) / 100).toFixed(2);
+
+const channelList = computed(() => methods.value?.list || []);
+const selected = computed(() => channelList.value.find((row) => row.code === channel.value) || null);
+const isMengbao = computed(() => channel.value === 'mengbao');
 
 const refresh = async () => {
   const [b, m, r, c] = await Promise.all([
@@ -27,9 +34,23 @@ const refresh = async () => {
   methods.value = m.data;
   records.value = r.data?.list || [];
   recharges.value = c.data?.list || [];
+  if (!channel.value && channelList.value.length) {
+    channel.value = channelList.value[0].code;
+  }
 };
 
-onMounted(refresh);
+onMounted(async () => {
+  await refresh();
+  try {
+    const mb = await api.mengbaoPaymentMethods();
+    mengbaoMethods.value = Array.isArray(mb.data) ? mb.data : (mb.data?.list || []);
+    if (mengbaoMethods.value.length && !lpmsType.value) {
+      lpmsType.value = mengbaoMethods.value[0].lpmsType || mengbaoMethods.value[0].code || '';
+    }
+  } catch (_) {
+    mengbaoMethods.value = [];
+  }
+});
 
 const pollPaid = async (sn) => {
   for (let i = 0; i < 40; i += 1) {
@@ -44,41 +65,59 @@ const pollPaid = async (sn) => {
   }
 };
 
-const onWechat = async () => {
-  loading.value = true;
-  message.value = '';
-  try {
-    const res = await api.wechatRecharge({ amount_yuan: String(amountYuan.value) });
+const openPayResult = (res) => {
+  serial.value = res.data.serial_no;
+  if (res.data.code) {
     qr.value = res.data.code;
-    serial.value = res.data.serial_no;
     pollPaid(res.data.serial_no);
-  } catch (e) {
-    message.value = e.message;
-  } finally {
-    loading.value = false;
+    return;
   }
+  if (res.data.url) {
+    window.location.href = res.data.url;
+    return;
+  }
+  const pay = res.data.pay;
+  if (typeof pay === 'string' && pay.includes('<form')) {
+    const div = document.createElement('div');
+    div.innerHTML = pay;
+    document.body.appendChild(div);
+    div.querySelector('form')?.submit();
+    return;
+  }
+  if (pay?.url || pay?.payUrl || pay?.redirect_url) {
+    window.location.href = pay.url || pay.payUrl || pay.redirect_url;
+    return;
+  }
+  if (typeof pay === 'string' && /^https?:\/\//.test(pay)) {
+    window.location.href = pay;
+    return;
+  }
+  message.value = typeof pay === 'string' ? pay : JSON.stringify(pay || res.data);
+  pollPaid(res.data.serial_no);
 };
 
-const onAlipay = async () => {
+const onPay = async () => {
+  if (!channel.value) {
+    message.value = t('selectChannel');
+    return;
+  }
   loading.value = true;
   message.value = '';
+  qr.value = '';
   try {
-    const res = await api.alipayRecharge({
+    const payload = {
+      channel: channel.value,
       amount_yuan: String(amountYuan.value),
       return_url: window.location.href,
       platform: 'web',
-    });
-    serial.value = res.data.serial_no;
-    const pay = res.data.pay;
-    if (typeof pay === 'string' && pay.includes('<form')) {
-      const div = document.createElement('div');
-      div.innerHTML = pay;
-      document.body.appendChild(div);
-      const form = div.querySelector('form');
-      form?.submit();
-    } else {
-      message.value = JSON.stringify(pay);
+      source: 'merchant',
+      host: window.location.host,
+    };
+    if (isMengbao.value && lpmsType.value) {
+      payload.lpmsType = lpmsType.value;
     }
+    const res = await api.payRecharge(payload);
+    openPayResult(res);
   } catch (e) {
     message.value = e.message;
   } finally {
@@ -111,13 +150,32 @@ const onAlipay = async () => {
       </div>
       <label>{{ t('amountYuan') }}</label>
       <input v-model.number="amountYuan" class="input" type="number" min="100" step="0.01" />
+
+      <label>{{ t('payChannel') }}</label>
+      <select v-model="channel" class="input">
+        <option disabled value="">{{ t('selectChannel') }}</option>
+        <option v-for="row in channelList" :key="row.code" :value="row.code">
+          {{ row.name }}
+        </option>
+      </select>
+
+      <template v-if="isMengbao && mengbaoMethods.length">
+        <label>{{ t('mengbaoSub') }}</label>
+        <select v-model="lpmsType" class="input">
+          <option v-for="row in mengbaoMethods" :key="row.lpmsType || row.code" :value="row.lpmsType || row.code">
+            {{ row.name || row.lpmsType || row.code }}
+          </option>
+        </select>
+      </template>
+
       <div class="actions">
-        <button class="btn" :disabled="loading" @click="onWechat">{{ t('payWechat') }}</button>
-        <button class="btn secondary" :disabled="loading" @click="onAlipay">{{ t('payAlipay') }}</button>
+        <button class="btn" :disabled="loading || !channel" @click="onPay">
+          {{ selected?.name || t('recharge') }}
+        </button>
       </div>
       <p v-if="message" class="muted">{{ message }} {{ serial }}</p>
       <div v-if="qr" class="qr">
-        <img :src="qr" alt="wechat qrcode" />
+        <img :src="qr" alt="pay qrcode" />
       </div>
     </div>
 

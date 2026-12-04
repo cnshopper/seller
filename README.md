@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-默认 `http://localhost:5175`，接口前缀 `/api/merchant-portal/v1`。
+默认 `http://localhost:5176`，接口前缀 `/api/merchant-portal/v1`。
 
 ## 功能
 
