@@ -24,18 +24,29 @@ const selected = computed(() => channelList.value.find((row) => row.code === cha
 const isMengbao = computed(() => channel.value === 'mengbao');
 
 const refresh = async () => {
-  const [b, m, r, c] = await Promise.all([
+  // 分开请求：支付方式失败时不能把余额/流水一起打成空白
+  const settled = await Promise.allSettled([
     api.balance(),
     api.paymentMethods(),
     api.balanceRecords({ page: 1, page_size: 20 }),
     api.recharges({ page: 1, page_size: 20 }),
   ]);
-  info.value = b.data;
-  methods.value = m.data;
-  records.value = r.data?.list || [];
-  recharges.value = c.data?.list || [];
-  if (!channel.value && channelList.value.length) {
-    channel.value = channelList.value[0].code;
+  if (settled[0].status === 'fulfilled') {
+    info.value = settled[0].value.data;
+  } else {
+    message.value = settled[0].reason?.message || message.value;
+  }
+  if (settled[1].status === 'fulfilled') {
+    methods.value = settled[1].value.data;
+    if (!channel.value && channelList.value.length) {
+      channel.value = channelList.value[0].code;
+    }
+  }
+  if (settled[2].status === 'fulfilled') {
+    records.value = settled[2].value.data?.list || [];
+  }
+  if (settled[3].status === 'fulfilled') {
+    recharges.value = settled[3].value.data?.list || [];
   }
 };
 
