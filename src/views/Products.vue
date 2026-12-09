@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n';
 import * as api from '../api/seller';
 import PaginationBar from '../components/PaginationBar.vue';
 import AppModal from '../components/AppModal.vue';
+import ErrorBanner from '../components/ErrorBanner.vue';
+
 
 const { t } = useI18n();
 
@@ -198,8 +200,8 @@ const openDetail = async (itemId) => {
       <div class="filter-actions">
         <button class="btn" type="button" :disabled="loading" @click="onSearch(true)">{{ t('search') }}</button>
         <button class="btn secondary" type="button" :disabled="loading" @click="onReset">{{ t('reset') }}</button>
-        <span v-if="message" class="muted">{{ message }}</span>
       </div>
+      <ErrorBanner :message="message" />
     </div>
 
     <div class="list-panel">

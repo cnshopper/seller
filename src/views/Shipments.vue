@@ -3,6 +3,8 @@ import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import * as api from '../api/seller';
 import PaginationBar from '../components/PaginationBar.vue';
+import ErrorBanner from '../components/ErrorBanner.vue';
+
 
 const { t } = useI18n();
 const list = ref([]);
@@ -73,8 +75,8 @@ const onNext = async () => {
       </div>
       <div class="filter-actions">
         <button class="btn" type="button" :disabled="loading" @click="load(true)">{{ t('search') }}</button>
-        <span v-if="message" class="muted">{{ message }}</span>
       </div>
+      <ErrorBanner :message="message" />
     </div>
 
     <div class="list-panel">

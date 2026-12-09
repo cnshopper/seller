@@ -2,7 +2,7 @@ import { createI18n } from 'vue-i18n';
 import zh from './zh';
 import en from './en';
 
-const saved = localStorage.getItem('cn_seller_lang') || 'zh';
+const saved = localStorage.getItem('cn_seller_lang') || 'en';
 
 export const i18n = createI18n({
   legacy: false,

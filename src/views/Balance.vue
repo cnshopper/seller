@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import * as api from '../api/seller';
 import PaginationBar from '../components/PaginationBar.vue';
+import ErrorBanner from '../components/ErrorBanner.vue';
+
 
 const { t } = useI18n();
 const info = ref({ balance: 0, warn_threshold: 0 });
@@ -329,8 +331,8 @@ const onConfirmPay = async () => {
           <button class="btn" type="button" :disabled="loading" @click="openPayModal">
             {{ t('rechargePay') }}
           </button>
-          <span v-if="message" class="muted">{{ message }} {{ serial }}</span>
         </div>
+        <ErrorBanner :message="message ? `${message}${serial ? ' ' + serial : ''}` : ''" />
         <div v-if="qr" class="qr">
           <img :src="qr" alt="pay qrcode" />
         </div>
