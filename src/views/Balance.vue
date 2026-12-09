@@ -7,24 +7,122 @@ const { t } = useI18n();
 const info = ref({ balance: 0, warn_threshold: 0 });
 const methods = ref({ presets_yuan: [500, 1000, 5000], min_yuan: 100, list: [] });
 const amountYuan = ref(500);
-const channel = ref('');
 const mengbaoMethods = ref([]);
-const lpmsType = ref('');
+const onerwayMethods = ref([]);
+const feeConfigs = ref([]);
 const records = ref([]);
 const recharges = ref([]);
 const qr = ref('');
 const serial = ref('');
 const message = ref('');
 const loading = ref(false);
+const payModalOpen = ref(false);
+const selectedKey = ref('');
 
 const yuan = (fen) => ((Number(fen) || 0) / 100).toFixed(2);
 
 const channelList = computed(() => methods.value?.list || []);
-const selected = computed(() => channelList.value.find((row) => row.code === channel.value) || null);
-const isMengbao = computed(() => channel.value === 'mengbao');
+
+const feeById = computed(() => {
+  const map = new Map();
+  for (const row of feeConfigs.value) {
+    const id = String(row?.id ?? row?.payment_method_id ?? '');
+    if (!id) continue;
+    map.set(id, row?.config || row);
+  }
+  return map;
+});
+
+const resolveFeeConfig = (option) => {
+  const typeId = String(option.typeId || '');
+  if (typeId && feeById.value.has(typeId)) {
+    return feeById.value.get(typeId);
+  }
+  // 子渠道无独立费率时，沿用主渠道 49 / 35
+  if (option.channel === 'mengbao' && feeById.value.has('49')) {
+    return feeById.value.get('49');
+  }
+  if (option.channel === 'onerway' && feeById.value.has('35')) {
+    return feeById.value.get('35');
+  }
+  if (typeId && feeById.value.has(typeId)) {
+    return feeById.value.get(typeId);
+  }
+  return null;
+};
+
+const feeLine = (option) => {
+  const config = resolveFeeConfig(option);
+  if (!config) return '';
+  const rate = Number(config.rate ?? 0);
+  const amount = Number(config.amount ?? 0);
+  const parts = [`${rate}% ${t('feeIncluded')}`];
+  if (amount > 0) {
+    parts.push(`+¥${(amount / 100).toFixed(2)}`);
+  }
+  return parts.join(' ');
+};
+
+/** 与 C 端一致：盟宝/Onerway 展开子渠道；其它主渠道单列 */
+const payOptions = computed(() => {
+  const options = [];
+  const parentCodes = new Set(channelList.value.map((row) => row.code));
+
+  for (const row of channelList.value) {
+    if (row.code === 'mengbao' || row.code === 'onerway') continue;
+    options.push({
+      key: `ch:${row.code}`,
+      channel: row.code,
+      name: row.name,
+      icon: '',
+      images: [],
+      typeId: String(row.type || ''),
+      lpmsType: '',
+    });
+  }
+
+  if (parentCodes.has('mengbao')) {
+    for (const row of mengbaoMethods.value) {
+      const lpms = String(row.lpmsType || row.code || '');
+      if (!lpms) continue;
+      // 商家后台暂不支持卡表单，仅展示跳转类子渠道
+      if (row.redirect === false) continue;
+      options.push({
+        key: `mengbao:${lpms}`,
+        channel: 'mengbao',
+        name: row.name || lpms,
+        icon: row.url || row.imageList?.[0] || '',
+        images: Array.isArray(row.imageList) ? row.imageList : [],
+        typeId: String(row.id ?? ''),
+        lpmsType: lpms,
+      });
+    }
+  }
+
+  if (parentCodes.has('onerway')) {
+    for (const row of onerwayMethods.value) {
+      const lpms = String(row.lpmsType || row.code || '');
+      if (!lpms) continue;
+      options.push({
+        key: `onerway:${lpms}`,
+        channel: 'onerway',
+        name: row.name || lpms,
+        icon: row.url || row.imageList?.[0] || '',
+        images: Array.isArray(row.imageList) ? row.imageList : [],
+        typeId: String(row.id ?? ''),
+        lpmsType: lpms,
+      });
+    }
+  }
+
+  return options;
+});
+
+const selectedOption = computed(
+  () => payOptions.value.find((row) => row.key === selectedKey.value) || null,
+);
 
 const refresh = async () => {
-  // 分开请求：支付方式失败时不能把余额/流水一起打成空白
   const settled = await Promise.allSettled([
     api.balance(),
     api.paymentMethods(),
@@ -38,9 +136,6 @@ const refresh = async () => {
   }
   if (settled[1].status === 'fulfilled') {
     methods.value = settled[1].value.data;
-    if (!channel.value && channelList.value.length) {
-      channel.value = channelList.value[0].code;
-    }
   }
   if (settled[2].status === 'fulfilled') {
     records.value = settled[2].value.data?.list || [];
@@ -50,17 +145,35 @@ const refresh = async () => {
   }
 };
 
-onMounted(async () => {
-  await refresh();
-  try {
-    const mb = await api.mengbaoPaymentMethods();
-    mengbaoMethods.value = Array.isArray(mb.data) ? mb.data : (mb.data?.list || []);
-    if (mengbaoMethods.value.length && !lpmsType.value) {
-      lpmsType.value = mengbaoMethods.value[0].lpmsType || mengbaoMethods.value[0].code || '';
-    }
-  } catch (_) {
+const loadPayCatalog = async () => {
+  const settled = await Promise.allSettled([
+    api.mengbaoPaymentMethods(),
+    api.onerwayPaymentMethods(),
+    api.serviceFeeConfigs(),
+  ]);
+  if (settled[0].status === 'fulfilled') {
+    const data = settled[0].value.data;
+    mengbaoMethods.value = Array.isArray(data) ? data : data?.list || [];
+  } else {
     mengbaoMethods.value = [];
   }
+  if (settled[1].status === 'fulfilled') {
+    const data = settled[1].value.data;
+    onerwayMethods.value = Array.isArray(data) ? data : data?.list || [];
+  } else {
+    onerwayMethods.value = [];
+  }
+  if (settled[2].status === 'fulfilled') {
+    const data = settled[2].value.data;
+    feeConfigs.value = Array.isArray(data) ? data : [];
+  } else {
+    feeConfigs.value = [];
+  }
+};
+
+onMounted(async () => {
+  await refresh();
+  await loadPayCatalog();
 });
 
 const pollPaid = async (sn) => {
@@ -107,8 +220,30 @@ const openPayResult = (res) => {
   pollPaid(res.data.serial_no);
 };
 
-const onPay = async () => {
-  if (!channel.value) {
+const openPayModal = () => {
+  message.value = '';
+  if (!amountYuan.value || Number(amountYuan.value) < 100) {
+    message.value = t('amountInvalid');
+    return;
+  }
+  if (!payOptions.value.length) {
+    message.value = t('noPayMethods');
+    return;
+  }
+  if (!selectedKey.value || !selectedOption.value) {
+    selectedKey.value = payOptions.value[0].key;
+  }
+  payModalOpen.value = true;
+};
+
+const closePayModal = () => {
+  if (loading.value) return;
+  payModalOpen.value = false;
+};
+
+const onConfirmPay = async () => {
+  const option = selectedOption.value;
+  if (!option) {
     message.value = t('selectChannel');
     return;
   }
@@ -117,17 +252,18 @@ const onPay = async () => {
   qr.value = '';
   try {
     const payload = {
-      channel: channel.value,
+      channel: option.channel,
       amount_yuan: String(amountYuan.value),
       return_url: window.location.href,
       platform: 'web',
       source: 'merchant',
       host: window.location.host,
     };
-    if (isMengbao.value && lpmsType.value) {
-      payload.lpmsType = lpmsType.value;
+    if (option.lpmsType) {
+      payload.lpmsType = option.lpmsType;
     }
     const res = await api.payRecharge(payload);
+    payModalOpen.value = false;
     openPayResult(res);
   } catch (e) {
     message.value = e.message;
@@ -162,26 +298,9 @@ const onPay = async () => {
       <label>{{ t('amountYuan') }}</label>
       <input v-model.number="amountYuan" class="input" type="number" min="100" step="0.01" />
 
-      <label>{{ t('payChannel') }}</label>
-      <select v-model="channel" class="input">
-        <option disabled value="">{{ t('selectChannel') }}</option>
-        <option v-for="row in channelList" :key="row.code" :value="row.code">
-          {{ row.name }}
-        </option>
-      </select>
-
-      <template v-if="isMengbao && mengbaoMethods.length">
-        <label>{{ t('mengbaoSub') }}</label>
-        <select v-model="lpmsType" class="input">
-          <option v-for="row in mengbaoMethods" :key="row.lpmsType || row.code" :value="row.lpmsType || row.code">
-            {{ row.name || row.lpmsType || row.code }}
-          </option>
-        </select>
-      </template>
-
       <div class="actions">
-        <button class="btn" :disabled="loading || !channel" @click="onPay">
-          {{ selected?.name || t('recharge') }}
+        <button class="btn" type="button" :disabled="loading" @click="openPayModal">
+          {{ t('rechargePay') }}
         </button>
       </div>
       <p v-if="message" class="muted">{{ message }} {{ serial }}</p>
@@ -238,6 +357,44 @@ const onPay = async () => {
       </table>
     </div>
   </div>
+
+  <div v-if="payModalOpen" class="pay-mask" @click.self="closePayModal">
+    <div class="pay-sheet" role="dialog" aria-modal="true" :aria-label="t('selectPaymentMethod')">
+      <div class="pay-sheet-head">
+        <h3>{{ t('selectPaymentMethod') }}</h3>
+        <button class="pay-close" type="button" :disabled="loading" @click="closePayModal">×</button>
+      </div>
+      <div class="pay-sheet-body">
+        <button
+          v-for="row in payOptions"
+          :key="row.key"
+          type="button"
+          class="pay-row"
+          :class="{ active: selectedKey === row.key }"
+          @click="selectedKey = row.key"
+        >
+          <div class="pay-icon-wrap">
+            <img v-if="row.icon" :src="row.icon" :alt="row.name" class="pay-icon" />
+            <span v-else class="pay-icon-fallback">{{ row.name.slice(0, 1) }}</span>
+          </div>
+          <div class="pay-meta">
+            <div class="pay-name">{{ row.name }}</div>
+            <div v-if="feeLine(row)" class="pay-fee">{{ feeLine(row) }}</div>
+            <div v-if="row.images.length" class="pay-brands">
+              <img v-for="(img, idx) in row.images.slice(0, 5)" :key="idx" :src="img" alt="" />
+            </div>
+          </div>
+          <span class="pay-radio" :class="{ on: selectedKey === row.key }" />
+        </button>
+        <p v-if="!payOptions.length" class="muted">{{ t('noPayMethods') }}</p>
+      </div>
+      <div class="pay-sheet-foot">
+        <button class="btn pay-confirm" type="button" :disabled="loading || !selectedOption" @click="onConfirmPay">
+          {{ loading ? '...' : t('confirmPay') }}
+        </button>
+      </div>
+    </div>
+  </div>
 </template>
 
 <style scoped>
@@ -270,6 +427,140 @@ const onPay = async () => {
   background: #fff;
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+.pay-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px;
+}
+.pay-sheet {
+  width: min(520px, 100%);
+  max-height: min(85vh, 720px);
+  background: #fff;
+  border-radius: 16px 16px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+}
+.pay-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.pay-sheet-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.pay-close {
+  border: 0;
+  background: transparent;
+  font-size: 24px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pay-sheet-body {
+  padding: 12px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pay-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  background: #fff;
+  cursor: pointer;
+}
+.pay-row.active {
+  border-color: var(--primary);
+  background: #f0fdfa;
+}
+.pay-icon-wrap {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #f8fafc;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.pay-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.pay-icon-fallback {
+  font-weight: 700;
+  color: var(--primary);
+}
+.pay-meta {
+  min-width: 0;
+  flex: 1;
+}
+.pay-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.pay-fee {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #8b8d93;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pay-brands {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.pay-brands img {
+  height: 14px;
+  width: auto;
+  object-fit: contain;
+}
+.pay-radio {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2px solid #d1d5db;
+  flex-shrink: 0;
+}
+.pay-radio.on {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 4px var(--primary);
+}
+.pay-sheet-foot {
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--border);
+}
+.pay-confirm {
+  width: 100%;
+}
+@media (min-width: 720px) {
+  .pay-mask {
+    align-items: center;
+  }
+  .pay-sheet {
+    border-radius: 16px;
+  }
 }
 @media (max-width: 860px) {
   .grid {
