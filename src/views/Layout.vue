@@ -15,6 +15,8 @@ const merchantLabel = ref(
 const nav = computed(() => [
   { to: '/', label: t('dashboard') },
   { to: '/balance', label: t('balance') },
+  { to: '/products', label: t('products') },
+  { to: '/suppliers', label: t('suppliers') },
   { to: '/orders', label: t('orders') },
   { to: '/shipments', label: t('shipments') },
   { to: '/credentials', label: t('credentials') },

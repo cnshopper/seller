@@ -20,6 +20,8 @@ const routes = [
     children: [
       { path: '', name: 'dashboard', component: () => import('../views/Dashboard.vue') },
       { path: 'balance', name: 'balance', component: () => import('../views/Balance.vue') },
+      { path: 'products', name: 'products', component: () => import('../views/Products.vue') },
+      { path: 'suppliers', name: 'suppliers', component: () => import('../views/Suppliers.vue') },
       { path: 'orders', name: 'orders', component: () => import('../views/Orders.vue') },
       { path: 'orders/:no', name: 'orderDetail', component: () => import('../views/OrderDetail.vue') },
       { path: 'shipments', name: 'shipments', component: () => import('../views/Shipments.vue') },

@@ -27,3 +27,6 @@ export const saveWebhook = (data) => http.put('/webhook', data);
 export const testWebhook = () => http.post('/webhook/test');
 export const webhookTasks = (params) => http.get('/webhook-tasks', { params });
 export const profile = () => http.get('/profile');
+export const searchProducts = (data) => http.post('/products/search', data);
+export const productDetail = (data) => http.post('/products/detail', data);
+export const searchSuppliers = (data) => http.post('/suppliers/search', data);
